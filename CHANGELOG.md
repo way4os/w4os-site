@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- fix (upgrade): the checksums of a unit read by one process, not one a file: an upgrade of the site in seconds
+
 ## 3.0.0-beta.15
 
 - fix (web): an Apache started by its reload never keeps the terminal

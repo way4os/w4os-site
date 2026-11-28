@@ -142,6 +142,28 @@ test_an_upgrade_replaces_only_what_the_site_has_as_the_package_put_it() {
     assert_contains "themes/w4os changed on this site, left as it is" "$("$TREE" configure)"
 }
 
+test_an_upgrade_reads_the_checksums_of_a_unit_at_once_never_one_process_a_file() {
+    local i shim=$TMP/shim real before
+    real=$(command -v md5sum) || { bashunit::skip "no md5sum here"; return; }
+    for i in $(seq 1 40); do echo "file $i" >"$W4OS_SITE_SEED/user/plugins/w4os/part $i.php"; done
+    "$TREE" configure >/dev/null
+    before=$(cat "$W4OS_SITE_ROOT/user/data/w4os-site/manifest")
+    mkdir -p "$shim"
+    printf '#!/bin/sh\necho x >>"%s/md5.calls"\nexec "%s" "$@"\n' "$TMP" "$real" >"$shim/md5sum"
+    chmod +x "$shim/md5sum"
+    PATH="$shim:$PATH" "$TREE" configure >/dev/null
+    # 5 units, each checked then written in the manifest: a few processes, not two a file (51 files)
+    assert_less_than 16 "$(wc -l <"$TMP/md5.calls")"
+    # The same manifest: a unit, a checksum, a file a line, a name with a space as it is
+    assert_same "$before" "$(cat "$W4OS_SITE_ROOT/user/data/w4os-site/manifest")"
+    assert_contains "plugins/w4os	$(echo "file 7" | "$real" | cut -d' ' -f1)	user/plugins/w4os/part 7.php" "$before"
+    # A file of a unit changed, or gone: the unit is the site's own
+    echo "mine" >"$W4OS_SITE_ROOT/user/plugins/w4os/part 7.php"
+    assert_contains "plugins/w4os changed on this site, left as it is" "$("$TREE" configure)"
+    rm "$W4OS_SITE_ROOT/user/themes/w4os/theme.css"
+    assert_contains "themes/w4os changed on this site, left as it is" "$("$TREE" configure)"
+}
+
 test_the_web_user_writes_only_its_own_tree_never_what_opensim_owns() {
     local root
     root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

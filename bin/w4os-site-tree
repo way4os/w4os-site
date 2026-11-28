@@ -52,6 +52,22 @@ file_sum() {
     if command -v md5sum >/dev/null; then md5sum <"$1" | cut -d' ' -f1; else md5 -q "$1"; fi
 }
 
+# sums TREE: the checksums of the files named on its input (from the root of TREE), "sum<TAB>file" a line in their order, read
+# by one process for them all; a file that is not there has no line
+sums() {
+    local list
+    list=$(cat)
+    [ -n "$list" ] || return 0
+    (
+        cd "$1" || exit 1
+        if command -v md5sum >/dev/null; then
+            printf '%s\n' "$list" | tr '\n' '\0' | xargs -0 md5sum 2>/dev/null | sed 's/^\([0-9a-f]\{32\}\) [ *]/\1	/'
+        else
+            printf '%s\n' "$list" | tr '\n' '\0' | xargs -0 md5 -r 2>/dev/null | sed 's/^\([0-9a-f]\{32\}\) /\1	/'
+        fi
+    )
+}
+
 # units TREE: what the package ships and replaces as a whole: Grav (core), each plugin, each theme, each default page
 units() {
     local dir
@@ -76,13 +92,9 @@ unit_files() {
 # as_put UNIT OLDMANIFEST: whether the site still has the files of UNIT as the package put them (none changed or removed);
 # the files the site added (a logo copied into a theme) do not count
 as_put() {
-    local unit sum file found=
-    while IFS=$'\t' read -r unit sum file; do
-        [ "$unit" = "$1" ] || continue
-        found=1
-        [ -f "$ROOT/$file" ] && [ "$(file_sum "$ROOT/$file")" = "$sum" ] || return 1
-    done <"$2"
-    [ -n "$found" ]
+    local put
+    put=$(awk -F'\t' -v unit="$1" '$1 == unit { print $2 "\t" $3 }' "$2")
+    [ -n "$put" ] && [ "$(cut -f2- <<<"$put" | sums "$ROOT")" = "$put" ]
 }
 
 # source_of UNIT: the tree the package takes UNIT from: LEGACY for its units where the PHP of the site is older than 8.3, the seed else
@@ -256,11 +268,9 @@ upgrade() {
 
 # manifest_unit UNIT: the lines of the manifest for UNIT as the package puts it (from its source)
 manifest_unit() {
-    local file from
+    local from
     from=$(source_of "$1")
-    unit_files "$from" "$1" | while read -r file; do
-        printf '%s\t%s\t%s\n' "$1" "$(file_sum "$from/$file")" "$file"
-    done
+    unit_files "$from" "$1" | sums "$from" | awk -F'\t' -v unit="$1" '{ print unit "\t" $0 }'
 }
 
 configure() {
