@@ -139,7 +139,7 @@ stale() {
         [ -e "$plugin/$part" ] || continue
         newer "$plugin/$part" "$tree/user/plugins/w4os/$part" || changed+=("plugin $part")
     done
-    [ ! -d "$ROOT/../w4os-views/src" ] || newer "$ROOT/../w4os-views/src" "$tree/user/plugins/w4os/vendor/w4os/w4os-views/src" ||
+    [ ! -d "$ROOT/../w4os-views/src" ] || newer "$ROOT/../w4os-views/src" "$tree/user/plugins/w4os/vendor/way4os/w4os-views/src" ||
         changed+=("w4os-views")
     newer "$ROOT/theme/w4os" "$tree/user/themes/w4os" || changed+=("theme")
     [ ${#changed[@]} -eq 0 ] || echo "the Grav tree is older than the code (${changed[*]}): dev/build.sh"

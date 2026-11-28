@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "7daba364489ef340076627a5805ae9cc",
+    "content-hash": "94f701f018a09a27f3d70f22797db272",
     "packages": [],
     "packages-dev": [
         {
@@ -64,7 +64,7 @@
             "dist": {
                 "type": "path",
                 "url": "../build-tools",
-                "reference": "c338eb5b6793e37dbcea641e807ef250f9cc7ead"
+                "reference": "cf412efe8e86796840545fdd73f9932d8c1c4a75"
             },
             "require": {
                 "magicoli/bash-tools": "@dev"

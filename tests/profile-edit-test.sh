@@ -21,7 +21,7 @@ test_the_profile_edit_page_shows_the_picture_of_the_avatar_and_a_silhouette_the_
     assert_contains '/11111111-2222-3333-4444-555555555555.jpg' "$page"
     # The silhouette from the site itself, never from the server whose picture failed
     silhouette=$(grep -oE "this\.src='[^']*'" <<<"$page" | head -1 | sed "s/this.src='//; s/'$//")
-    assert_contains '/user/plugins/w4os/vendor/w4os/w4os-engine/share/images/assets-no-person.png' "$silhouette"
+    assert_contains '/user/plugins/w4os/vendor/way4os/w4os-engine/share/images/assets-no-person.png' "$silhouette"
     assert_equals 200 "$(curl -s -o /dev/null -w '%{http_code}' "$URL${silhouette#"$URL"}")"
 }
 
