@@ -3,6 +3,8 @@
 ## Unreleased
 
 - fix (upgrade): the checksums of a unit read by one process, not one a file: an upgrade of the site in seconds
+- fix (web): a site at the root of its host has the helpers of the grid of its machine (Caddy, Apache, nginx)
+- fix (web): --vhosts, --modules and --remove without a prefix never install a site
 
 ## 3.0.0-beta.15
 

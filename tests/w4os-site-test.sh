@@ -223,18 +223,137 @@ test_web_apache_listens_on_its_own_port() {
     assert_not_contains "{{" "$output"
 }
 
-test_the_web_configurations_route_nothing_to_the_helpers_even_on_a_machine_that_has_their_package() {
-    # A machine of the grid: the helpers package and the opensim command, which prints their snippet
-    mkdir -p "$SITE/helpers/public" "$SITE/bin"
-    printf '#!/bin/sh\necho "AliasMatch \\"^/(?:helpers|health)(?:/.*)?$\\" \\"/usr/share/w4os-helpers/public/index.php\\""\n' >"$SITE/bin/opensim"
+# The opensim command of a machine of the grid kimbe: the snippets of its helpers, as it prints them
+helpers_stub() {
+    mkdir -p "$SITE/bin"
+    cat >"$SITE/bin/opensim" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+"web kimbe snippet caddy --socket /run/php/test.sock") printf '# Helpers of the grid kimbe.\n#\n# Add this line in the site block\n\n@opensim_helpers path /helpers /helpers/*\n\nhandle @opensim_helpers {\n\troot * /usr/share/w4os-helpers/public\n\tphp_fastcgi unix//run/php/w4os-helpers.sock {\n\t\tenv OPENSIM_GRID kimbe\n\t}\n}\n' ;;
+"web kimbe snippet apache") printf '# Helpers of the grid kimbe.\nAliasMatch "^/(?:helpers)(?:/.*)?$" "/usr/share/w4os-helpers/public/index.php"\n\n<Directory /usr/share/w4os-helpers/public>\n\tRequire all granted\n\tSetEnv OPENSIM_GRID kimbe\n</Directory>\n' ;;
+"web kimbe snippet nginx") printf '# Helpers of the grid kimbe.\nlocation ~ ^/(helpers)(/|$) {\n\tinclude fastcgi_params;\n\tfastcgi_pass unix:/run/php/w4os-helpers.sock;\n}\n' ;;
+*) exit 2 ;;
+esac
+STUB
     chmod +x "$SITE/bin/opensim"
+    export W4OS_SITE_OPENSIM="$SITE/bin/opensim" W4OS_SITE_PHP_SOCKET=/run/php/test.sock
+}
+
+test_the_web_configurations_have_no_helpers_without_a_grid_of_this_machine_or_when_the_site_serves_them_itself() {
+    helpers_stub
+    mkdir -p "$SITE/webserver-configs" "$SITE/share/web"
+    printf 'server {\n    server_name localhost;\n    ## End - Server Info\n    location / { }\n}\n' >"$SITE/webserver-configs/nginx.conf"
+    cp "$ROOT/web/apache.conf" "$SITE/share/web/apache.conf"
+    : >"$SITE/share/web/grav.caddy"
+    export W4OS_SITE_SHARE="$SITE/share"
     local server output
+    # No grid in the settings of the site: a machine that has the command of a grid, but a site of another one
     for server in apache caddy nginx; do
-        output=$(PATH="$SITE/bin:$PATH" W4OS_SITE_HELPERS="$SITE/helpers" site web "$server" --host grid.example.org --port 8830)
+        output=$(site web "$server" --host grid.example.org --port 8830)
         assert_not_contains "w4os-helpers" "$output"
-        assert_not_contains "AliasMatch" "$output"
         assert_not_contains "{{" "$output"
     done
+    # A site that serves the helpers itself: the web server gives it their addresses
+    printf "grid: kimbe\nserve_helpers: true\n" >>"$SITE/user/config/plugins/w4os.yaml"
+    for server in apache caddy nginx; do
+        assert_not_contains "w4os-helpers" "$(site web "$server" --host grid.example.org)"
+    done
+    unset W4OS_SITE_OPENSIM W4OS_SITE_PHP_SOCKET
+}
+
+test_web_caddy_at_the_root_of_its_host_has_the_helpers_of_the_grid_before_the_site_as_under_a_path() {
+    helpers_stub
+    mkdir -p "$SITE/share/web"
+    : >"$SITE/share/web/grav.caddy"
+    export W4OS_SITE_SHARE="$SITE/share"
+    printf "grid: kimbe\n" >>"$SITE/user/config/plugins/w4os.yaml"
+    printf "custom_base_url: 'http://kimbe.example'\n" >>"$SITE/user/config/system.yaml"
+    local output
+    output=$(site web caddy)
+    # The helpers take their paths, the site what is left: without them a new site at the root has no search, splash nor profile
+    assert_equals "# The w4os site (w4os-site web caddy)
+http://kimbe.example {
+	encode gzip
+	# Helpers of the grid kimbe
+	@opensim_helpers path /helpers /helpers/*
+	handle @opensim_helpers {
+		root * /usr/share/w4os-helpers/public
+		php_fastcgi unix//run/php/w4os-helpers.sock {
+			env OPENSIM_GRID kimbe
+		}
+	}
+	# Website
+	handle {
+		import $SITE/share/web/grav.caddy $SITE unix//run/php/test.sock /index.php
+	}
+}" "$output"
+    # The slash alone is the root: the same block
+    assert_equals "$output" "$(site web caddy --prefix /)"
+    if command -v caddy >/dev/null; then
+        printf 'root * {args[0]}\nphp_fastcgi {args[1]}\n' >"$SITE/share/web/grav.caddy"
+        site web caddy >"$SITE/Caddyfile.test"
+        assert_equals 0 "$(caddy adapt --config "$SITE/Caddyfile.test" --adapter caddyfile >/dev/null 2>&1; echo $?)"
+    fi
+    unset W4OS_SITE_OPENSIM W4OS_SITE_PHP_SOCKET
+}
+
+test_web_apache_and_nginx_at_the_root_of_their_host_have_the_helpers_of_the_grid_before_the_site() {
+    helpers_stub
+    mkdir -p "$SITE/webserver-configs"
+    printf 'server {\n    root /home/USER/www/html;\n    server_name localhost;\n    ## End - Server Info\n\n    location / {\n        try_files $uri /index.php;\n    }\n    location ~ \\.php$ { }\n}\n' >"$SITE/webserver-configs/nginx.conf"
+    printf "grid: kimbe\n" >>"$SITE/user/config/plugins/w4os.yaml"
+    local output
+    output=$(site web apache --host kimbe.example)
+    # In the site of Apache, with the PHP of the site where the helpers name no pool of their own
+    assert_contains $'    # Helpers of the grid kimbe\n    AliasMatch "^/(?:helpers)(?:/.*)?$" "/usr/share/w4os-helpers/public/index.php"\n    <Directory /usr/share/w4os-helpers/public>' "$output"
+    assert_contains $'SetEnv OPENSIM_GRID kimbe\n    \t<FilesMatch "\\.php$">\n    \t\tSetHandler "proxy:unix:/run/php/test.sock|fcgi://localhost"\n    \t</FilesMatch>\n    </Directory>' "$output"
+    assert_matches 'AliasMatch.*</VirtualHost>' "$(tr '\n' ' ' <<<"$output")"
+    assert_not_contains "{{" "$output"
+    output=$(site web nginx --host kimbe.example)
+    # Before Grav's locations: nginx takes the first regular expression that matches
+    assert_contains $'    ## End - Server Info\n\n    ## Begin - Helpers of the grid kimbe\n    location ~ ^/(helpers)(/|$) {\n    \tinclude fastcgi_params;\n    \tfastcgi_pass unix:/run/php/w4os-helpers.sock;\n    }\n    ## End - Helpers\n\n    location / {' "$output"
+    assert_contains 'server_name kimbe.example;' "$output"
+    unset W4OS_SITE_OPENSIM W4OS_SITE_PHP_SOCKET
+}
+
+test_web_apache_at_the_root_answers_its_questions_and_is_taken_out_without_installing_a_site() {
+    local etc=$SITE/apache
+    mkdir -p "$etc/sites-available" "$etc/mods-enabled" "$SITE/stubs"
+    : >"$etc/mods-enabled/rewrite.load"
+    : >"$etc/mods-enabled/alias.load"
+    : >"$etc/sites-available/w4os-site.conf"
+    local stub
+    for stub in apache2ctl a2ensite a2dissite a2enmod systemctl; do
+        printf '#!/usr/bin/env bash\necho "%s $*" >>"%s/apache-calls"\n' "$stub" "$SITE" >"$SITE/stubs/$stub"
+        chmod +x "$SITE/stubs/$stub"
+    done
+    export W4OS_SITE_APACHE_ETC="$etc" W4OS_SITE_PHP_SOCKET=/run/php/test.sock
+    # The file of its own site, the modules Apache has not: said, nothing enabled nor written
+    assert_equals "$etc/sites-available/w4os-site.conf" "$(PATH="$SITE/stubs:$PATH" site web apache --host kimbe.example --vhosts)"
+    assert_equals "$(printf 'proxy\nproxy_fcgi')" "$(PATH="$SITE/stubs:$PATH" site web apache --host kimbe.example --modules)"
+    assert_equals "$(printf 'proxy\nproxy_fcgi')" "$(PATH="$SITE/stubs:$PATH" site web apache --host kimbe.example --prefix '' --modules)"
+    assert_file_not_exists "$SITE/apache-calls"
+    assert_equals "" "$(cat "$etc/sites-available/w4os-site.conf")"
+    # Taken out: its site disabled, its file gone
+    PATH="$SITE/stubs:$PATH" site web apache --host kimbe.example --remove >/dev/null
+    assert_contains "a2dissite -q w4os-site" "$(cat "$SITE/apache-calls")"
+    assert_not_contains "a2ensite" "$(cat "$SITE/apache-calls")"
+    assert_file_not_exists "$etc/sites-available/w4os-site.conf"
+    unset W4OS_SITE_APACHE_ETC W4OS_SITE_PHP_SOCKET
+}
+
+test_web_caddy_installs_nothing_for_a_question_about_the_sites_of_apache() {
+    mkdir -p "$SITE/caddy/sites" "$SITE/share/web" "$SITE/stubs"
+    : >"$SITE/share/web/grav.caddy"
+    printf 'import sites/*\n' >"$SITE/caddy/Caddyfile"
+    printf '#!/usr/bin/env bash\necho "$*" >>"%s/caddy-calls"\n' "$SITE" >"$SITE/stubs/caddy"
+    chmod +x "$SITE/stubs/caddy"
+    local option
+    for option in --vhosts --modules --remove; do
+        assert_equals "" "$(PATH="$SITE/stubs:$PATH" W4OS_SITE_SHARE="$SITE/share" W4OS_SITE_CADDY_ETC="$SITE/caddy" W4OS_SITE_PHP_SOCKET=/run/php/test.sock site web caddy --host kimbe.example "$option")"
+    done
+    assert_file_not_exists "$SITE/caddy/sites/kimbe.example.w4os.caddyfile"
+    assert_file_not_exists "$SITE/caddy-calls"
 }
 
 test_web_takes_the_host_and_the_port_of_the_address_of_the_site_when_not_given() {

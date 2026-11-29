@@ -9,11 +9,12 @@
 #       what the site is connected to, and whether the API answers
 #   w4os-site web apache|caddy|nginx [--host <name>[,<name>...]] [--port <port>] [--prefix /<path>] [--install | --vhosts | --modules | --remove]
 #       the configuration of a web server for the site (printed; installed and enabled with --install, Apache and Caddy), at the
-#       host and the port of the address of the site when not given (localhost on a new site); with --prefix, the site
-#       under that path, in a block of its own beside the one of the host, which it never changes (sites/<host>.w4os.caddyfile),
-#       with the helpers of the grid of this machine under it; for Apache, in a file of its own (/etc/apache2/w4os/<host>.conf)
+#       host and the port of the address of the site when not given (localhost on a new site), with the helpers of the grid of
+#       this machine before the site; with --prefix, the site under that path, in a block of its own beside the one of the host,
+#       which it never changes (sites/<host>.w4os.caddyfile); for Apache, in a file of its own (/etc/apache2/w4os/<host>.conf)
 #       that one line includes in each site of Apache serving the host (--vhosts: their files, --modules: the modules of Apache
-#       it enables, --remove: the lines taken out, the modules it enabled disabled again)
+#       it enables, --remove: the lines taken out, the modules it enabled disabled again; without --prefix, the file of its own
+#       site, the modules, and the site disabled)
 #   w4os-site --version
 #       the version of the site
 
@@ -299,39 +300,66 @@ grav_snippet() {
     fi
 }
 
-# caddy_prefixed ADDRESSES PREFIX SOCKET: the site under PREFIX, in a block of its own whose addresses have the path (Caddy prefers
-# it to the block of the host, whatever runs at its root, which it never changes): the helpers of the grid of this machine under
-# it (opensim web GRID snippet caddy --prefix), then the site, the prefix stripped; the helpers elsewhere on the host, each exactly
-caddy_prefixed() {
-    local addresses=$1 prefix=$2 socket=$3 tab=$'\t' list= under= address grid helpers= matcher outdated=
+# grid_helpers SERVER [OPTION...]: the helpers of the grid of this machine for a web server, as its command line gives them (opensim
+# web GRID snippet SERVER), without their comments: what a site at the root of its host and a site under a path both put before
+# the site. Nothing without a grid, without that command, or when the site serves the helpers itself (serve_helpers)
+grid_helpers() {
+    local grid
+    grid=$(yaml_get "$CONFIG/plugins/w4os.yaml" grid)
+    [ -n "$grid" ] && [ "$(yaml_get "$CONFIG/plugins/w4os.yaml" serve_helpers)" != true ] || return 0
+    command -v "${W4OS_SITE_OPENSIM:-opensim}" >/dev/null 2>&1 || return 0
+    "${W4OS_SITE_OPENSIM:-opensim}" web "$grid" snippet "$@" 2>/dev/null | sed -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$/d' || true
+}
+
+# caddy_site ADDRESSES PREFIX SOCKET: the block of the site, the helpers of the grid of this machine first (grid_helpers), then the
+# site. Without PREFIX, the block of its host. Under PREFIX, a block of its own whose addresses have the path (Caddy prefers it to
+# the block of the host, whatever runs at its root, which it never changes): the helpers under it (--prefix), then the site, the
+# prefix stripped; the helpers elsewhere on the host, each exactly
+caddy_site() {
+    local addresses=$1 prefix=$2 socket=$3 tab=$'\t' list= under= address grid helpers= matcher outdated= path
     IFS=, read -ra list <<<"${addresses//, /,}"
     for address in "${list[@]}"; do
         under+="${under:+, }$address$prefix, $address$prefix/*"
     done
     grid=$(yaml_get "$CONFIG/plugins/w4os.yaml" grid)
-    if [ -n "$grid" ] && command -v "${W4OS_SITE_OPENSIM:-opensim}" >/dev/null 2>&1; then
-        helpers=$("${W4OS_SITE_OPENSIM:-opensim}" web "$grid" snippet caddy --prefix "$prefix" ${socket:+--socket "$socket"} 2>/dev/null | sed -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$/d' || true)
-        # Paths under the prefix, or none: an empty matcher would take every path
-        matcher=$(sed -n 's/^@opensim_helpers path[[:space:]]*//p' <<<"$helpers")
-        [ -n "$matcher" ] || helpers=
-        # A command line before --prefix gives the paths of the root (the prefix itself): never written, said
-        local path
-        for path in $matcher; do
-            [[ $path == "$prefix"/* ]] && continue
-            helpers=
-            outdated=yes
-            warning "the helpers of $grid are not in the file: w4os-cli 3.0.0~beta.4+125 or later gives their paths under $prefix"
-            break
-        done
+    helpers=$(grid_helpers caddy ${prefix:+--prefix "$prefix"} ${socket:+--socket "$socket"})
+    # Its paths, or none: an empty matcher would take every path
+    matcher=$(sed -n 's/^@opensim_helpers path[[:space:]]*//p' <<<"$helpers")
+    [ -n "$matcher" ] || helpers=
+    # A command line before --prefix gives the paths of the root (the prefix itself): never written, said
+    set -f
+    for path in $matcher; do
+        [[ -z $prefix || $path == "$prefix"/* ]] && continue
+        helpers=
+        outdated=yes
+        warning "the helpers of $grid are not in the file: w4os-cli 3.0.0~beta.4+125 or later gives their paths under $prefix"
+        break
+    done
+    set +f
+    if [ -z "$prefix" ]; then
+        # A site block of its own (Grav's Caddyfile, made for a site alone, in braces), for the Caddyfile of the machine to import
+        # next to its other sites
+        printf '# The w4os site (w4os-site web caddy)\n%s {\n%sencode gzip\n' "$addresses" "$tab"
+    else
+        printf '# The w4os site under %s, beside the site of the host (w4os-site web caddy)\n' "$prefix"
+        printf '%s {\n%sencode gzip\n%sredir %s %s/ 308\n' "$under" "$tab" "$tab" "$prefix" "$prefix"
     fi
-    printf '# The w4os site under %s, beside the site of the host (w4os-site web caddy)\n' "$prefix"
-    printf '%s {\n%sencode gzip\n%sredir %s %s/ 308\n' "$under" "$tab" "$tab" "$prefix" "$prefix"
     if [ -n "$helpers" ]; then
         printf '%s# Helpers of the grid %s\n' "$tab" "$grid"
         sed -e "s/^\(.\)/$tab\1/" <<<"$helpers"
     fi
-    printf '%s# Website\n%shandle_path %s/* {\n' "$tab" "$tab" "$prefix"
-    printf '%s%simport %s %s unix/%s %s/index.php\n%s}\n}\n' "$tab" "$tab" "$(grav_snippet)" "$ROOT" "$socket" "$prefix" "$tab"
+    if [ -n "$prefix" ]; then
+        printf '%s# Website\n%shandle_path %s/* {\n' "$tab" "$tab" "$prefix"
+        printf '%s%simport %s %s unix/%s %s/index.php\n%s}\n}\n' "$tab" "$tab" "$(grav_snippet)" "$ROOT" "$socket" "$prefix" "$tab"
+    elif [ -n "$helpers" ]; then
+        # What the helpers do not take is the site's
+        printf '%s# Website\n%shandle {\n' "$tab" "$tab"
+        printf '%s%simport %s %s unix/%s /index.php\n%s}\n}\n' "$tab" "$tab" "$(grav_snippet)" "$ROOT" "$socket" "$tab"
+    else
+        printf '%simport %s %s unix/%s /index.php\n}\n' "$tab" "$(grav_snippet)" "$ROOT" "$socket"
+    fi
+    # At the root of its host, every address of the host is in its block
+    [ -n "$prefix" ] || return 0
     # The helpers of the grid elsewhere on the host: a block of their own for each folder of the root they are in (a file at the
     # root alone), with their handler (the one of opensim web GRID snippet caddy); the block of the host keeps the rest
     local outside= body= places= place addresses
@@ -433,12 +461,22 @@ apache_off_modules() {
     done
 }
 
+# apache_helpers HANDLER: the helpers of the grid of this machine for Apache (grid_helpers), under their title, with the PHP
+# handler of the site where they have no pool of their own; nothing when the grid has none
+apache_helpers() {
+    local helpers
+    helpers=$(grid_helpers apache)
+    grep -q '^AliasMatch ' <<<"$helpers" || return 0
+    # The handler as it is (awk -v would read its backslashes as escapes); none where the helpers have their own pool already
+    printf '# Helpers of the grid %s\n%s\n' "$(yaml_get "$CONFIG/plugins/w4os.yaml" grid)" "$(W4OS_HANDLER=$(grep -q 'SetHandler' <<<"$helpers" || printf '%s' "$1") awk '/^<\/Directory>/ && ENVIRON["W4OS_HANDLER"] != "" { print ENVIRON["W4OS_HANDLER"] } { print }' <<<"$helpers")"
+}
+
 # apache_prefixed HOST PREFIX SOCKET MODE SCHEME: the site under PREFIX on HOST alone, never on another site of Apache: a file of
 # its own (/etc/apache2/w4os/HOST.conf: the helpers of the grid of this machine, the site, its PHP), included by one line in each
 # block that serves HOST (an Apache site cannot be given a path from outside its own file), IncludeOptional so that Apache starts
 # without the file; a copy of each file before it is changed. MODE: print, vhosts (the files that would be changed), install, remove
 apache_prefixed() {
-    local host=$1 prefix=/${2#/} socket=$3 mode=$4 scheme=$5 etc=${W4OS_SITE_APACHE_ETC:-/etc/apache2} grid helpers= handler= text said
+    local host=$1 prefix=/${2#/} socket=$3 mode=$4 scheme=$5 etc=${W4OS_SITE_APACHE_ETC:-/etc/apache2} helpers= handler= text said
     prefix=${prefix%/}
     [[ $host != *://* ]] || { scheme=${host%%://*}; host=${host#*://}; }
     local own="$etc/w4os/$host.conf" blocks files file ends
@@ -471,13 +509,7 @@ apache_prefixed() {
         ;;
     esac
     [ -z "$socket" ] || handler=$(printf '\t<FilesMatch "\\.php$">\n\t\tSetHandler "proxy:unix:%s|fcgi://localhost"\n\t</FilesMatch>' "$socket")
-    grid=$(yaml_get "$CONFIG/plugins/w4os.yaml" grid)
-    if [ -n "$grid" ] && command -v "${W4OS_SITE_OPENSIM:-opensim}" >/dev/null 2>&1; then
-        helpers=$("${W4OS_SITE_OPENSIM:-opensim}" web "$grid" snippet apache 2>/dev/null | sed -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$/d' || true)
-        grep -q '^AliasMatch ' <<<"$helpers" || helpers=
-        # The handler as it is (awk -v would read its backslashes as escapes); none where the helpers have their own pool already
-        [ -z "$helpers" ] || helpers=$(printf '# Helpers of the grid %s\n%s\n' "$grid" "$(W4OS_HANDLER=$(grep -q 'SetHandler' <<<"$helpers" || printf '%s' "$handler") awk '/^<\/Directory>/ && ENVIRON["W4OS_HANDLER"] != "" { print ENVIRON["W4OS_HANDLER"] } { print }' <<<"$helpers")")
-    fi
+    helpers=$(apache_helpers "$handler")
     text=$(
         printf '# The w4os site under %s on %s alone, included by its sites (w4os-site web apache --prefix %s)\n' "$prefix" "$host" "$prefix"
         [ -z "$helpers" ] || printf '%s\n' "$helpers"
@@ -595,15 +627,38 @@ web() {
             return
         fi
         port=${port:-80}
-        local listen= php= conf
+        local listen= php= conf helpers= etc=${W4OS_SITE_APACHE_ETC:-/etc/apache2} said
+        # At the root of its host the site is a site of Apache of its own: its file, the modules it needs, the site disabled
+        case $install in
+        vhosts)
+            printf '%s\n' "$etc/sites-available/w4os-site.conf"
+            return
+            ;;
+        modules)
+            apache_off_modules "$etc"
+            return
+            ;;
+        remove)
+            require a2dissite apache2ctl
+            said=$(a2dissite -q w4os-site 2>&1) || die "the site of Apache could not be disabled: $said"
+            rm -f "$etc/sites-available/w4os-site.conf"
+            said=$(apache2ctl configtest 2>&1) || die "Apache refuses its configuration once the site is taken out: $said"
+            apache_reload
+            success "the site is out of Apache ($host)"
+            return
+            ;;
+        esac
         [ "$port" = 80 ] || [ "$port" = 443 ] || listen="Listen $port"
         [ -z "$socket" ] || php=$(printf '<FilesMatch "\\.php$">\n        SetHandler "proxy:unix:%s|fcgi://localhost"\n    </FilesMatch>' "$socket")
+        # The helpers of the grid of this machine, before the site as under a path
+        helpers=$(apache_helpers "$([ -z "$socket" ] || printf '\t<FilesMatch "\\.php$">\n\t\tSetHandler "proxy:unix:%s|fcgi://localhost"\n\t</FilesMatch>' "$socket")" | sed -e '2,$s/^/    /')
         conf=$(<"$SHARE/web/apache.conf")
         conf=${conf//\{\{root\}\}/$ROOT}
         conf=${conf//\{\{host\}\}/$host}
         conf=${conf//\{\{port\}\}/$port}
         conf=${conf//\{\{listen\}\}/$listen}
         conf=${conf//\{\{php\}\}/$php}
+        conf=${conf//\{\{helpers\}\}/$helpers}
         if [ -z "$install" ]; then
             printf '%s\n' "$conf"
             return
@@ -612,9 +667,8 @@ web() {
         # Never a site whose PHP Apache would show as text: PHP-FPM (its pool) or Apache's own PHP module
         [ -n "$socket" ] || apache2ctl -M 2>/dev/null | grep -q php ||
             die "no PHP for Apache: no pool of PHP-FPM (/etc/php/<version>/fpm/pool.d) and no PHP module of Apache: apt install php-fpm, then this command again"
-        printf '%s\n' "$conf" >/etc/apache2/sites-available/w4os-site.conf
-        local said
-        said=$(a2enmod -q rewrite proxy_fcgi 2>&1 && a2ensite -q w4os-site 2>&1) ||
+        printf '%s\n' "$conf" >"$etc/sites-available/w4os-site.conf"
+        said=$(a2enmod -q $APACHE_MODULES 2>&1 && a2ensite -q w4os-site 2>&1) ||
             die "Apache's modules or the site could not be enabled: $said"
         said=$(apache2ctl configtest 2>&1) || {
             a2dissite -q w4os-site >/dev/null 2>&1 || true
@@ -654,22 +708,22 @@ web() {
         prefix=/${prefix#/}
         prefix=${prefix%/}
         local text
-        if [ -z "$prefix" ]; then
-            # A site block of its own (Grav's Caddyfile, made for a site alone, in braces), for the Caddyfile of the machine to
-            # import next to its other sites
-            text=$(printf '# The w4os site (w4os-site web caddy)\n%s {\n%sencode gzip\n%simport %s %s unix/%s /index.php\n}\n' \
-                "$addresses" "$tab" "$tab" "$(grav_snippet)" "$ROOT" "$socket")
-        else
-            text=$(caddy_prefixed "$addresses" "$prefix" "$socket")
-        fi
-        if [ -z "$install" ]; then
-            printf '%s\n' "$text"
+        text=$(caddy_site "$addresses" "$prefix" "$socket")
+        # Printed unless it is installed: the questions about the sites of Apache have nothing to change here
+        if [ "$install" != 1 ]; then
+            [ -n "$install" ] || printf '%s\n' "$text"
             return
         fi
         caddy_install "${names[0]}" "$text"
         ;;
     nginx)
-        sed "s|root /home/USER/www/html;|root $ROOT;|; s|server_name localhost;|server_name $host;|; s|listen 80;|listen ${port:-80};|; s|unix:/var/run/php/php-fpm.sock|unix:${socket:-/run/php/php-fpm.sock}|" "$ROOT/webserver-configs/nginx.conf"
+        # The helpers of the grid of this machine before Grav's locations: nginx takes the first that matches
+        local helpers
+        helpers=$(grid_helpers nginx)
+        grep -q '^location ' <<<"$helpers" || helpers=
+        [ -z "$helpers" ] || helpers=$(printf '\n    ## Begin - Helpers of the grid %s\n%s\n    ## End - Helpers' "$(yaml_get "$CONFIG/plugins/w4os.yaml" grid)" "$(sed 's/^/    /' <<<"$helpers")")
+        sed "s|root /home/USER/www/html;|root $ROOT;|; s|server_name localhost;|server_name $host;|; s|listen 80;|listen ${port:-80};|; s|unix:/var/run/php/php-fpm.sock|unix:${socket:-/run/php/php-fpm.sock}|" "$ROOT/webserver-configs/nginx.conf" |
+            W4OS_HELPERS=$helpers awk '{ print } /## End - Server Info/ && ENVIRON["W4OS_HELPERS"] != "" { print ENVIRON["W4OS_HELPERS"] }'
         ;;
     *) die "w4os-site web apache|caddy|nginx [--host <name>] [--port <port>] [--install]" ;;
     esac
