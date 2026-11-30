@@ -4,9 +4,9 @@ slug: 'cymorth'
 cache_enable: false
 ---
 
-[getting-started]
+[getting-started title="Cysylltu"]
 
-[hypergrid-visit]
+[hypergrid-visit title="Ymweld o grid arall"]
 
 [w4os-register]
 

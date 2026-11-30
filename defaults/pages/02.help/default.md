@@ -3,9 +3,9 @@ title: 'Help'
 cache_enable: false
 ---
 
-[getting-started]
+[getting-started title="Connect"]
 
-[hypergrid-visit]
+[hypergrid-visit title="Visit from another grid"]
 
 [w4os-register]
 

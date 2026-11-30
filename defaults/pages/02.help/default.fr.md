@@ -4,9 +4,9 @@ slug: 'aide'
 cache_enable: false
 ---
 
-[getting-started]
+[getting-started title="Connexion"]
 
-[hypergrid-visit]
+[hypergrid-visit title="Visiter depuis une autre grille"]
 
 [w4os-register]
 

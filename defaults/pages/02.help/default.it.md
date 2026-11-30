@@ -4,9 +4,9 @@ slug: 'aiuto'
 cache_enable: false
 ---
 
-[getting-started]
+[getting-started title="Connettiti"]
 
-[hypergrid-visit]
+[hypergrid-visit title="Visita da un'altra griglia"]
 
 [w4os-register]
 

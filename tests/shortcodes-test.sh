@@ -41,7 +41,9 @@ test_the_shortcodes_of_the_site_need_no_closing_slash() {
     built || return 0
     local help home
     help=$(curl -s "$URL/help")
-    assert_not_contains '[getting-started]' "$help"
+    assert_not_contains '[getting-started' "$help"
+    # Its headings written in the page: a shortcode without its title shows none
+    assert_contains 'class="w4os-start-title">Connect<' "$help"
     home=$(curl -s "$URL/")
     # The title of the site, its own name (the one of its grid is ASCII, as its grid info sends it)
     assert_contains 'Welcome to My grid' "$home"

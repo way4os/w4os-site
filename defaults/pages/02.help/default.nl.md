@@ -4,9 +4,9 @@ slug: 'hulp'
 cache_enable: false
 ---
 
-[getting-started]
+[getting-started title="Verbinden"]
 
-[hypergrid-visit]
+[hypergrid-visit title="Op bezoek vanaf een ander grid"]
 
 [w4os-register]
 

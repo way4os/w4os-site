@@ -4,9 +4,9 @@ slug: 'hilfe'
 cache_enable: false
 ---
 
-[getting-started]
+[getting-started title="Verbinden"]
 
-[hypergrid-visit]
+[hypergrid-visit title="Besuch aus einem anderen Grid"]
 
 [w4os-register]
 
