@@ -6,12 +6,9 @@
     <div class="container">
         <p class="w4os-credits">
             <span>{{ site.title }}</span>
-            <span aria-hidden="true">·</span>
-            <a href="https://w4os.org">{% if long_logo %}<img class="w4os-credit-logo" src="{{ long_logo }}" alt="w4os">{% else %}w4os{% endif %}</a>
-            <span aria-hidden="true">·</span>
-            <a href="http://opensimulator.org">{% if opensim_logo %}<img class="w4os-credit-icon" src="{{ opensim_logo }}" alt=""> {% endif %}OpenSimulator</a>
-            <span aria-hidden="true">·</span>
-            {% include 'partials/theme-switch.html.twig' %}
+            <span><a href="https://w4os.org">{% if long_logo %}<img class="w4os-credit-logo" src="{{ long_logo }}" alt="w4os">{% else %}w4os{% endif %}</a></span>
+            <span><a href="http://opensimulator.org">{% if opensim_logo %}<img class="w4os-credit-icon" src="{{ opensim_logo }}" alt=""> {% endif %}OpenSimulator</a></span>
+            <span>{% include 'partials/theme-switch.html.twig' %}</span>
         </p>
     </div>
 </footer>

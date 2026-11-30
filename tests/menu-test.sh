@@ -173,3 +173,11 @@ test_from_861_to_1199_px_the_menus_of_the_visitor_are_icons_and_the_day_and_nigh
     assert_contains 'data-theme-toggle' "$(cat "$partials/theme-switch.html.twig")"
     assert_contains "{% include 'partials/theme-switch.html.twig' %}" "$(cat "$partials/footer.html.twig")"
 }
+
+test_the_footer_writes_no_dot_between_its_credits_the_style_draws_it_out_of_their_links_and_never_reads_it_out() {
+    local footer css
+    footer=$(cat "$ROOT/theme/w4os/templates/partials/footer.html.twig")
+    css=$(cat "$ROOT/theme/w4os/css/custom.css")
+    assert_not_contains '·' "$(echo "$footer" | perl -0pe 's/\{#.*?#\}//sg')"
+    assert_contains '.w4os-credits > span + span::before { content: "·"; content: "·" / ""; margin-inline-end: .6rem; }' "$css"
+}

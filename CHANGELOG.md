@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- fix (theme): the dots between the credits of the footer drawn by the style, never written between them
 - fix (pages): the help page writes the titles of its Connect steps and its hypergrid visit, in each language
 - fix (upgrade): the checksums of a unit read by one process, not one a file: an upgrade of the site in seconds
 - fix (web): a site at the root of its host has the helpers of the grid of its machine (Caddy, Apache, nginx)
