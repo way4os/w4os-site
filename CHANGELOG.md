@@ -1,5 +1,7 @@
 # Changelog
 
+## Unreleased
+
 ## 3.0.0-beta.16
 
 - fix (theme): the dots between the credits of the footer drawn by the style, never written between them
